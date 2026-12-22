@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DNB Climate | AI Climate Prediction</title>
+<style>
+  body {
+    font-family: Arial, sans-serif; margin: 0; color: white; min-height: 100vh;
+    background: linear-gradient(-45deg, #0f2027, #203a43, #2c5364, #1b5e4a);
+    background-size: 400% 400%;
+    animation: sky 12s ease infinite;
+  }
+  @keyframes sky { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+
+  header { text-align: center; padding: 30px 15px 10px; }
+  header h1 { font-size: 46px; letter-spacing: 3px; margin: 5px 0; animation: glow 2s ease-in-out infinite alternate; }
+  header h1 span { color: #ffd54a; }
+  @keyframes glow { from { text-shadow: 0 0 5px #4fd1ff; } to { text-shadow: 0 0 25px #4fd1ff; } }
+
+  .cloud { position: fixed; left: -200px; font-size: 90px; opacity: 0.2; z-index: -1; animation: drift linear infinite; }
+  .c1 { top: 8%; animation-duration: 30s; }
+  .c2 { top: 45%; animation-duration: 45s; animation-delay: -20s; }
+  .c3 { top: 75%; animation-duration: 38s; animation-delay: -8s; }
+  @keyframes drift { to { transform: translateX(calc(100vw + 400px)); } }
+
+  main { max-width: 800px; margin: 20px auto; padding: 0 15px; }
+  .card {
+    background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 18px; padding: 20px; margin-bottom: 20px;
+    animation: rise 1s ease both; transition: transform 0.3s, box-shadow 0.3s;
+  }
+  .card:hover { transform: scale(1.02); box-shadow: 0 0 25px rgba(79, 209, 255, 0.5); }
+  @keyframes rise { from { opacity: 0; translate: 0 40px; } to { opacity: 1; translate: 0 0; } }
+
+  select, input, button { font-size: 16px; padding: 10px; margin: 5px 5px 5px 0; border-radius: 8px; border: none; }
+  button { background: #ffd54a; color: #123; font-weight: bold; cursor: pointer; animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+  #result { font-size: 20px; font-weight: bold; color: #ffd54a; }
+  footer { text-align: center; padding: 15px; }
+</style>
+</head>
+<body>
+
+<div class="cloud c1">&#9729;</div>
+<div class="cloud c2">&#9729;</div>
+<div class="cloud c3">&#9729;</div>
+
+<header>
+  <h1><span>DNB</span> Climate</h1>
+</header>
+
+<main>
+  <div class="card">
+    <label>City:
+      <select id="city">
+        <option value="85.3240,27.7172">Kathmandu</option>
+        <option value="83.9856,28.2096">Pokhara</option>
+        <option value="87.2718,26.4525">Biratnagar</option>
+        <option value="84.8770,27.0104">Birgunj</option>
+        <option value="83.4484,27.7006">Butwal</option>
+        <option value="87.2846,26.8065">Dharan</option>
+      </select>
+    </label>
+    <label>Year (B.S.): <input id="year" type="number" max="2107"></label>
+    <button id="btn" onclick="predict()">Predict</button>
+    <p id="result"></p>
+  </div>
+</main>
+
+<footer>Data: NASA POWER</footer>
+
+<script>
+const BS = 57;   // B.S. year = A.D. year + 57
+const now = new Date();
+const newYearPassed = now.getMonth() > 3 || (now.getMonth() === 3 && now.getDate() >= 14);
+const thisYear = now.getFullYear() + (newYearPassed ? 57 : 56);
+const yearBox = document.getElementById("year");
+yearBox.min = yearBox.value = thisYear;
+
+// Get past yearly temperatures from NASA
+async function getData(place) {
+  const [longitude, latitude] = place.split(",");
+  const url = "https://power.larc.nasa.gov/api/temporal/monthly/point?parameters=T2M&community=RE" +
+    "&longitude=" + longitude + "&latitude=" + latitude +
+    "&start=1981&end=" + (now.getFullYear() - 1) + "&format=JSON";
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("NASA server error " + response.status);
+  const values = (await response.json()).properties.parameter.T2M;
+
+  return Object.keys(values)
+    .filter(key => key.endsWith("13") && values[key] !== -999)   // 13 = whole year
+    .map(key => ({ year: Number(key.slice(0, 4)), temp: values[key] }));
+}
+
+// The AI: one artificial neuron trained with gradient descent
+function trainModel(data) {
+  const meanX = data.reduce((s, d) => s + d.year, 0) / data.length;
+  const meanY = data.reduce((s, d) => s + d.temp, 0) / data.length;
+  let weight = 0, bias = 0;
+
+  for (let step = 0; step < 2000; step++) {
+    let dw = 0, db = 0;
+    for (const d of data) {
+      const x = (d.year - meanX) / 10;
+      const error = weight * x + bias - (d.temp - meanY);
+      dw += error * x;
+      db += error;
+    }
+    weight -= 0.05 * dw / data.length;
+    bias -= 0.05 * db / data.length;
+  }
+  return year => meanY + bias + weight * (year - meanX) / 10;
+}
+
+// Show only the final prediction
+async function predict() {
+  const year = Number(yearBox.value);
+  const result = document.getElementById("result");
+  const button = document.getElementById("btn");
+
+  if (year < thisYear || year > 2107) {
+    result.textContent = "Enter a year from " + thisYear + " to 2107.";
+    return;
+  }
+
+  button.disabled = true;
+  result.textContent = "Please wait...";
+  try {
+    const data = await getData(document.getElementById("city").value);
+    const model = trainModel(data);
+    result.textContent = year + " B.S.: " + model(year - BS).toFixed(1) + " °C (yearly average)";
+  } catch (e) {
+    result.textContent = "Error: " + e.message;
+  }
+  button.disabled = false;
+}
+</script>
+
+</body>
+</html>
